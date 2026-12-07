@@ -235,7 +235,7 @@ def _test_builder_applies_gear_solver_env_cfg_override(simulation_app) -> bool:
                     "solver_cfg": {
                         "njmax": 8192,
                         "nconmax": 4096,
-                        "update_data_interval": 1,
+                        "ls_iterations": 20,
                     },
                     "collision_cfg": {
                         "_target_": "isaaclab_newton.physics.NewtonCollisionPipelineCfg",
@@ -253,7 +253,7 @@ def _test_builder_applies_gear_solver_env_cfg_override(simulation_app) -> bool:
     assert env_cfg.sim.physics.solver_cfg.solver == "newton"
     assert env_cfg.sim.physics.solver_cfg.njmax == 8192
     assert env_cfg.sim.physics.solver_cfg.nconmax == 4096
-    assert env_cfg.sim.physics.solver_cfg.update_data_interval == 1
+    assert env_cfg.sim.physics.solver_cfg.ls_iterations == 20
     assert isinstance(env_cfg.sim.physics.collision_cfg, NewtonCollisionPipelineCfg)
     assert env_cfg.sim.physics.collision_cfg.reduce_contacts
     return True
@@ -262,8 +262,8 @@ def _test_builder_applies_gear_solver_env_cfg_override(simulation_app) -> bool:
 def _test_env_cfg_override_nested_hydra_target_in_payload(simulation_app) -> bool:
     from isaaclab.sim import SimulationCfg
     from isaaclab.utils.configclass import configclass
-    from isaaclab_contrib.coupling.coupler_cfg import CouplerProxyCfg
     from isaaclab_newton.physics import MJWarpSolverCfg, NewtonCfg
+    from isaaclab_newton.physics.coupling.coupler_cfg import CouplerProxyCfg
 
     from isaaclab_arena.environment_spec.env_cfg_override import apply_env_cfg_override
 
@@ -277,7 +277,7 @@ def _test_env_cfg_override_nested_hydra_target_in_payload(simulation_app) -> boo
             "sim": {
                 "physics": {
                     "solver_cfg": {
-                        "_target_": "isaaclab_contrib.coupling.coupler_cfg.CouplerProxyCfg",
+                        "_target_": "isaaclab_newton.physics.coupling.coupler_cfg.CouplerProxyCfg",
                         "iterations": 1,
                         "entries": [
                             {
