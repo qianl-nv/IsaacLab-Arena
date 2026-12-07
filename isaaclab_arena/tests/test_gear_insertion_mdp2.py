@@ -109,9 +109,13 @@ def _test_mdp2_gear_insertion_episodes(simulation_app) -> bool:
         assert terminated_steps == [[False, False]] * (required - 1) + [[True, False]], terminated_steps
         records = env.episode_records()
         assert records["world"].tolist() == [0.0]
-        # The task was done at the last step of the episode, which it ended as a success.
+        # The insert_gear milestone, and with it the task, was done at the last step of the episode, which it ended as
+        # a success.
         assert records["progress/task"].tolist() == records["length"].tolist()
+        assert records["progress/insert_gear"].tolist() == records["length"].tolist()
         assert records["termination/success"].tolist() == [1.0]
+        # The peak speed is recorded per episode, as manager-based episode results hold object_peak_speed.
+        assert (records["object_peak_speed"] >= 0.0).all()
 
         # Drop both gears below the background's minimum height, beside the table and clear of the robot's stand:
         # the budget of three is then spent.
@@ -128,6 +132,7 @@ def _test_mdp2_gear_insertion_episodes(simulation_app) -> bool:
         assert records["world"].tolist() == [0.0, 0.0, 1.0]
         assert records["termination/gear_dropped"].tolist() == [0.0, 1.0, 1.0]
         assert records["progress/task"].tolist()[1:] == [-1.0, -1.0]  # Dropped, never done
+        assert records["progress/insert_gear"].tolist()[1:] == [-1.0, -1.0]
         drop()
         _, _, terminated, truncated, _ = env.step(actions)
         assert not (terminated | truncated).any() and env.episodes_completed == BUDGET

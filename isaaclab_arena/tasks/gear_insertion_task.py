@@ -35,6 +35,9 @@ from isaaclab_arena.tasks.task_transition import Relocate, TaskTransition
 from isaaclab_arena.tasks.terminations import check_success
 from isaaclab_arena.terms.episode_recorders import ObjectPeakSpeed
 
+INSERT_GEAR_CRITERION = "insert_gear"
+"""Name of the completion criterion of gear insertion, and of its milestone in the MDP2 task."""
+
 
 @dataclass(frozen=True)
 class GearInsertionCriteria:
@@ -132,9 +135,10 @@ class GearInsertionTask(TaskBase):
         }
 
     def get_mdp2_task_cfg(self):
-        """Return the partial MDP2 task config of gear insertion: done once the gear sits on its peg for consecutive
-        steps, which ends the episode as a success, the dropped-gear failure, the time limit, and the object-moved
-        metric. The environment logs and records whether, and at which step, the task was done.
+        """Return the partial MDP2 task config of gear insertion: the ``insert_gear`` milestone, done once the gear
+        sits on its peg for consecutive steps, which ends the episode as a success, the dropped-gear failure, the time
+        limit, and the gear's peak speed. Episode records hold the step at which ``insert_gear`` was done and the peak
+        speed, as manager-based episode results hold the completion criterion and ``object_peak_speed``.
 
         Returns:
             The partial task config.
@@ -150,7 +154,7 @@ class GearInsertionTask(TaskBase):
         assert T_B_T.rotation_xyzw == (0.0, 0.0, 0.0, 1.0), "The MDP2 task needs a target aligned with its base"
         gear = mdp2.Entity(self.held_asset.name)
         base = mdp2.Entity(self.fixed_asset.name)
-        return mdp2.TaskCfg(
+        measurements_and_endings = mdp2.TaskCfg(
             quantities={
                 "gear_seated": mdp2.Quantity(
                     task_terms.seated_at_target,
@@ -169,16 +173,10 @@ class GearInsertionTask(TaskBase):
                         "max_angular_speed": criteria.angular_velocity_threshold,
                     },
                 ),
-                "object_moved": mdp2.Quantity(
-                    task_terms.moved,
-                    inputs={"root_com_vel_w": gear.root_com_vel_w},
-                    params={"speed": ObjectMovedRateMetric(self.held_asset).object_velocity_threshold},
-                    record=True,
+                "object_peak_speed": mdp2.Quantity(
+                    task_terms.peak_speed, inputs={"root_com_vel_w": gear.root_com_vel_w}, record=True
                 ),
             },
-            # Done once the gear stays seated for consecutive steps, as TrueForConsecutiveStepsCfg counts them.
-            done=mdp2.quantities.gear_seated,
-            hold=criteria.consecutive_success_steps,
             terminations={
                 "time_out": mdp2.TimeLimit(episode_length_s=self.episode_length_s),
                 "success": mdp2.Termination(mdp2_mdp.is_true, inputs={"value": mdp2.progress.done}),
@@ -189,6 +187,10 @@ class GearInsertionTask(TaskBase):
                 ),
             },
         )
+        # The completion criterion as a named milestone, held for consecutive steps as TrueForConsecutiveStepsCfg
+        # counts them, so that progress/insert_gear records the step at which it was done.
+        insert_gear = mdp2.Milestone(mdp2.quantities.gear_seated, hold=criteria.consecutive_success_steps)
+        return mdp2.compose(measurements_and_endings, **{INSERT_GEAR_CRITERION: insert_gear})
 
     def get_viewer_cfg(self) -> ViewerCfg:
         return ViewerCfg(eye=(0.81, 0.46, 0.76), lookat=(0.48, 0.03, 0.105))
@@ -246,7 +248,7 @@ class GearInsertionTask(TaskBase):
             timeout_s=self.episode_length_s,
             success=[
                 CompletionCriteria(
-                    name="insert_gear",
+                    name=INSERT_GEAR_CRITERION,
                     predicate_sequence=[
                         TrueForConsecutiveStepsCfg(
                             predicate=success,

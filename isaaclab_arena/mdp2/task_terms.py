@@ -56,10 +56,10 @@ less than ``max_tilt_rad`` from the receiver's z axis, and slower than ``max_lin
 the ``lateral_in_proximity``, ``depth_in_range``, ``tilt_axis_aligned``, and ``velocity_below_threshold`` predicates."""
 
 
-def _moved(root_com_vel_w: torch.Tensor, moved: torch.Tensor, speed: float) -> torch.Tensor:
-    moved.logical_or_(root_com_vel_w[:, :3].norm(dim=1) > speed)
-    return moved.clone()
+def _peak_speed(root_com_vel_w: torch.Tensor, peak_speed: torch.Tensor) -> torch.Tensor:
+    torch.maximum(peak_speed, root_com_vel_w[:, :3].norm(dim=1), out=peak_speed)
+    return peak_speed.clone()
 
 
-moved = Term(torch=_moved, state={"moved": State()})
-"""One once the object moved faster than ``speed`` [m/s] in the episode, like the object-moved-rate metric."""
+peak_speed = Term(torch=_peak_speed, state={"peak_speed": State()})
+"""The highest linear speed [m/s] the object reached in the episode, like the ``ObjectPeakSpeed`` episode recorder."""
