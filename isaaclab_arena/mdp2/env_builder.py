@@ -17,6 +17,12 @@ from isaaclab_arena.utils.physics_backend import PhysicsBackend
 if TYPE_CHECKING:
     from isaaclab_experimental.envs import MDP2RLEnvCfg
 
+RTX_INTENSITY_PER_NEWTON_RADIANCE = 1000.0
+"""Ratio of Arena's light intensities, set for Isaac RTX, to the radiance that Newton Warp cameras take.
+
+Isaac Lab's Newton Warp renderer takes a dome or distant light's intensity as linear radiance, which saturates every
+surface to white above about one. Arena's lights have intensities of about a thousand."""
+
 
 class ArenaMDP2EnvBuilder(ArenaEnvBuilder):
     """Build an Isaac Lab MDP2 environment config from an Arena environment.
@@ -30,7 +36,8 @@ class ArenaMDP2EnvBuilder(ArenaEnvBuilder):
         """Build the MDP2 environment config of the Arena environment.
 
         The cameras keep the size and renderer that the environment and ``cfg.camera_renderer`` select, as for a
-        manager-based config.
+        manager-based config. The lights' intensities are divided by :data:`RTX_INTENSITY_PER_NEWTON_RADIANCE` for
+        the Newton Warp cameras.
 
         Args:
             layout_pool_size: Number of relation-solved layouts that reset worlds draw from.
@@ -58,6 +65,7 @@ class ArenaMDP2EnvBuilder(ArenaEnvBuilder):
         task.configure_for_embodiment(embodiment)
         scene_cfg = self._build_scene_cfg(embodiment, task)
         _assert_cameras_can_be_captured(scene_cfg, self.cfg.camera_renderer)
+        _scale_lights_to_newton_radiance(scene_cfg)
 
         parts = [part for part in (embodiment.get_mdp2_task_cfg(), task.get_mdp2_task_cfg()) if part is not None]
         if placement_sampler is not None:
@@ -76,6 +84,21 @@ class ArenaMDP2EnvBuilder(ArenaEnvBuilder):
         if arena_env.env_cfg_callback is not None:
             env_cfg = arena_env.env_cfg_callback(env_cfg)
         return env_cfg
+
+
+def _scale_lights_to_newton_radiance(scene_cfg: Any) -> None:
+    """Divide the intensity of each light of the scene config by :data:`RTX_INTENSITY_PER_NEWTON_RADIANCE`, in place.
+
+    Each light gets new config objects, so that the assets of the environment keep their intensities.
+    """
+    from isaaclab.sim import LightCfg
+
+    for field in fields(scene_cfg):
+        asset_cfg = getattr(scene_cfg, field.name)
+        spawn = getattr(asset_cfg, "spawn", None)
+        if isinstance(spawn, LightCfg):
+            spawn = spawn.replace(intensity=spawn.intensity / RTX_INTENSITY_PER_NEWTON_RADIANCE)
+            setattr(scene_cfg, field.name, asset_cfg.replace(spawn=spawn))
 
 
 def _assert_cameras_can_be_captured(scene_cfg: Any, camera_renderer: CameraRenderer) -> None:
