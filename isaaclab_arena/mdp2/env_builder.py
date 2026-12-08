@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from isaaclab_arena.environments.arena_env_builder import ArenaEnvBuilder
 from isaaclab_arena.utils.camera_renderer import CameraRenderer
 from isaaclab_arena.utils.physics_backend import PhysicsBackend
+from isaaclab_arena.variations.variation_base import RunTimeVariationBase, get_enabled_variations_by_key
 
 if TYPE_CHECKING:
     from isaaclab_experimental.envs import MDP2RLEnvCfg
@@ -30,14 +31,19 @@ class ArenaMDP2EnvBuilder(ArenaEnvBuilder):
     The scene comes from the scene, embodiment, and task as for a manager-based config. Their MDP comes from their
     partial MDP2 task configs, ``get_mdp2_task_cfg()``, which ``mdp2.compose`` merges entry by entry. Relation
     placement becomes a reset event that draws solved layouts from a pool on the GPU.
+
+    Variations apply as for a manager-based config: the builder's Hydra overrides enable and tune them, and build-time
+    variations change the assets before the scene config is built. Each enabled run-time variation becomes a reset event
+    after placement, from the variation's ``get_mdp2_task_cfg()``, whose value every episode record holds.
     """
 
     def build_mdp2_env_cfg(self, layout_pool_size: int = 256) -> MDP2RLEnvCfg:
         """Build the MDP2 environment config of the Arena environment.
 
         The cameras keep the size and renderer that the environment and ``cfg.camera_renderer`` select, as for a
-        manager-based config. The lights' intensities are divided by :data:`RTX_INTENSITY_PER_NEWTON_RADIANCE` for
-        the Newton Warp cameras.
+        manager-based config. The lights' intensities, after build-time variations, are divided by
+        :data:`RTX_INTENSITY_PER_NEWTON_RADIANCE` for the Newton Warp cameras. Every enabled variation must run in MDP2
+        environments, see ``VariationBase.assert_supported_in_mdp2()``.
 
         Args:
             layout_pool_size: Number of relation-solved layouts that reset worlds draw from.
@@ -51,12 +57,23 @@ class ArenaMDP2EnvBuilder(ArenaEnvBuilder):
 
         from isaaclab_arena.environments.isaaclab_arena_manager_based_env_cfg import ArenaPhysicsCfg
         from isaaclab_arena.mdp2.placement import make_layout_task_cfg
+        from isaaclab_arena.mdp2.variations import variation_seed
 
         assert self.resolved_physics_backend is PhysicsBackend.NEWTON, "MDP2 environments run on Newton"
         arena_env = self.arena_env
         embodiment, task = arena_env.embodiment, arena_env.task
         assert embodiment is not None and task is not None, "An MDP2 environment needs an embodiment and a task"
+        assert (
+            self.cfg.recorded_variation_samples_path is None
+        ), "MDP2 environments do not replay recorded variation samples yet"
 
+        enabled_variations = get_enabled_variations_by_key(self.get_variations_with_overrides())
+        # Before anything is built: a variation that MDP2 cannot run or show says so, rather than drawing values that
+        # do not take effect.
+        for variation in enabled_variations.values():
+            variation.assert_supported_in_mdp2()
+        # Build-time variations can change object geometry, so relation placement runs after them.
+        self._apply_build_time_variations()
         placement_sampler = self._prepare_relation_placement(None)
         embodiment.configure_physics_backend(PhysicsBackend.NEWTON)
         # Fit the cameras and select their renderer before embodiment.get_scene_cfg() reads them.
@@ -69,8 +86,13 @@ class ArenaMDP2EnvBuilder(ArenaEnvBuilder):
 
         parts = [part for part in (embodiment.get_mdp2_task_cfg(), task.get_mdp2_task_cfg()) if part is not None]
         if placement_sampler is not None:
-            # Last, so that it places the assets after the reset events that set their defaults.
+            # After the reset events that set the defaults of the assets.
             parts.append(make_layout_task_cfg(placement_sampler, layout_pool_size))
+        # After placement, as for manager-based configs: a variation can move an object that placement placed.
+        for key, variation in enabled_variations.items():
+            if isinstance(variation, RunTimeVariationBase):
+                # Seeded by the environment's seed and the variation's key, as manager-based variations are.
+                parts.append(variation.get_mdp2_task_cfg(seed=variation_seed(self.cfg.seed, key)))
 
         env_cfg = MDP2RLEnvCfg(
             sim=sim_utils.SimulationCfg(dt=1 / 120, render_interval=8, physics=ArenaPhysicsCfg().newton),
