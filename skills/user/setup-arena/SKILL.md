@@ -1,7 +1,7 @@
 ---
 name: setup-arena
 description: Sets up and verifies a runnable Isaac Lab-Arena checkout using the supported native uv or Docker route. Use when installing Arena, preparing a fresh checkout to run examples or evaluations, choosing between uv and Docker, starting or attaching to the Arena container, mounting datasets/models/evaluation outputs, enabling cuRobo, or checking whether an installation is ready. Do not use for contributor hooks, forced image rebuilds, pytest regression testing, or experiment configuration.
-allowed-tools: Read Grep Glob Skill Bash(git rev-parse *) Bash(git submodule *) Bash(head *) Bash(id --user --name) Bash(test -d *) Bash(test -x *) Bash(uv --version) Bash(uv sync *) Bash(nvidia-smi *) Bash(.venv/bin/python *) Bash(./docker/run_docker.sh *) Bash(docker exec *) Bash(docker images *) Bash(docker inspect *) Bash(docker ps *) Bash(docker stop isaaclab_arena-*)
+allowed-tools: Read Grep Glob Skill Bash(git rev-parse *) Bash(git submodule *) Bash(head *) Bash(id --user --name) Bash(test -d *) Bash(source .venv/bin/activate) Bash(test -x *) Bash(uv --version) Bash(uv sync *) Bash(nvidia-smi *) Bash(env OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y isaaclab -p -c *) Bash(env OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y isaaclab -p isaaclab_arena/evaluation/experiment_runner.py *) Bash(./docker/run_docker.sh *) Bash(docker exec *) Bash(docker images *) Bash(docker inspect *) Bash(docker ps *) Bash(docker stop isaaclab_arena-*)
 ---
 
 # Setup Arena
@@ -45,25 +45,26 @@ approval.
 
 ## Native uv route
 
-Initialize the source submodules and sync the environment:
+Initialize the source submodules, sync the environment, and activate it in the current shell:
 
 ```bash
 git submodule update --init --recursive
 uv sync --extra dev
+source .venv/bin/activate
 ```
 
-Use `.venv/bin/python` for non-interactive commands.
+Run Lab workflows with `isaaclab`. In each new host shell, activate this checkout's environment
+before running the import check or rollout.
 
 Accept the Isaac Sim EULA for launch commands:
 
 ```bash
-OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y \
-  .venv/bin/python -c "import isaaclab_arena; print(isaaclab_arena.__file__)"
+env OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y \
+  isaaclab -p -c "import isaaclab_arena; print(isaaclab_arena.__file__)"
 ```
 
-Require the import to resolve from the current checkout. Then run the short zero-action validation
-command documented in `docs/pages/quickstart/installation.rst`, unless the user asks to skip a
-simulation launch.
+Require the import to resolve from the current checkout. Unless the user asks to skip simulation,
+run the installation guide's zero-action rollout with `isaaclab -p` and its documented arguments.
 
 ## Docker route
 
@@ -115,11 +116,11 @@ Verify the editable source mount as the host user:
 
 ```bash
 docker exec --user "$(id --user --name)" "$ARENA_CONTAINER" \
-  isaaclab.sh -p -c 'import isaaclab_arena; print(isaaclab_arena.__file__)'
+  isaaclab -p -c 'import isaaclab_arena; print(isaaclab_arena.__file__)'
 ```
 
-Require a path under `/workspaces/isaaclab_arena/`. Then run the short zero-action validation from
-the installation documentation inside the container, unless the user asks to skip it.
+Require a path under `/workspaces/isaaclab_arena/`. Run the installation guide's zero-action rollout
+with `isaaclab -p` inside the container unless the user asks to skip it.
 
 ## Finish
 
